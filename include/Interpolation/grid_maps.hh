@@ -1,12 +1,34 @@
 #pragma once
 
 #include "Interpolation/default.hh"
+#include "Interpolation/grid_concepts.hh"
 #include <cmath>
 
 namespace Interpolation
 {
 namespace details
 {
+
+
+/// Given the maps M with domain [0,1] (as the ones defined below), rescale maps on a physical domain [A,B]:
+///   x in [A,B]    s = (x-A)/(B-A)  in [0,1],     u = M::tis(s)
+/// So that points accumulate with respect to the interval [A,B] and not [0,1]
+
+template <class M, double A, double B>
+requires cpt::isPIM<M>
+struct rescaled_maps{
+
+   static constexpr double L = B - A;
+   
+   static double tis(double x) { return M::tis((x - A) / L);   }
+
+   static double tis_d(double x) { return M::tis_d((x - A) / L) / L; }
+
+   static double tps(double u) { return A + L*M::tps(u); }
+
+   static double tps_d(double u) { return L*M::tps_d(u);   }
+
+};
 
 /**
  * @brief Implements the map \f$ u = \log\left(\log\left(\frac{\mu^2}{\Lambda^2}\rigth)\right) \f$
