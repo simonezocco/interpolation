@@ -206,7 +206,7 @@ double StandardGrid::interpolate_der(double t, const vector_d &fj, size_t start,
          if (fabs(t - _tj[l]) < 1.0e-15) {
             double sum = 0;
             for (size_t i = start, j = 0; i <= end; i++, j++) {
-               sum += fj[i] * _Dij[i][l];
+               sum += fj[i] * _Dij[j][l];
             }
             return sum;
          }

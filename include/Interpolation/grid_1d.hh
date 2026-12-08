@@ -17,7 +17,7 @@ public:
    SingleDiscretizationInfo()                                                     = default;
    SingleDiscretizationInfo(const SingleDiscretizationInfo &other)                = default;
    SingleDiscretizationInfo &operator=(const SingleDiscretizationInfo &other)     = default;
-   SingleDiscretizationInfo(SingleDiscretizationInfo &&other) noexcept            = default;
+   SingleDiscretizationInfo(SingleDiscretizationInfo &&other) noexcept            = default; //noexcept per usare move e non copia, passo un riferimento ad un rvalue e faccio puntare al buffer (contenuto) del temporaneo
    SingleDiscretizationInfo &operator=(SingleDiscretizationInfo &&other) noexcept = default;
    /// @endcond
    ///@}
@@ -265,29 +265,46 @@ struct Grid1D {
 
    /// Discretization infos
    SingleDiscretizationInfo _d_info;
-   /// Stored StandardGrids
+   /// Stored StandardGrids //una per grado p
    std::map<size_t, Chebyshev::StandardGrid> _stored_grids;
-   /// The intepolating weights
+   /// The intepolating weights //tutti i pesi di tutti i sottointervalli (in u l_j(t(u))
    std::vector<std::function<double(double, const Chebyshev::StandardGrid &)>> _weights;
-   /// Derivative of the interpolating weights (dw / du)
+   /// Derivative of the interpolating weights functions of u (dw / du) w(u) = l(t(u)) df/dx = sum_j f_j * (dw_j/du) * (du/dx) {du/dx da mettere in interpolate}.
    std::vector<std::function<double(double, const Chebyshev::StandardGrid &)>> _weights_der;
-   /// Weights minus 1 (w-1)
+   /// Weights minus 1 (w-1) //serve per integrare singolarità int( K(y)w(y) con K singolare in un estremo)
    std::vector<std::function<double(double, const Chebyshev::StandardGrid &)>> _weights_sub;
    /// Grid1D nodes in physical space
    std::vector<double> _coord;
    /// Grid1D nodes in interpolation space
    std::vector<double> _coord_inter;
-   /// Conversion map from index in the weight array to index in the node array
+   /* Conversion map from index in the weight array to index in the node array (i pesi di confine hanno un nodo condiviso)
+   iw:  0 1 2 3 4 | 5 6 7 8 9 | 10 11 12 ... 18 peso l_i
+   ic:  0 1 2 3 4 | 4 5 6 7 8 |  8  9 10 ... 16 nodo x_i
+   */
    std::vector<i32> _from_iw_to_ic;
-   /// Conversion map from index in the node array to indexes in the weight array
+   /* Conversion map from index in the node array to indexes in the weight array
+   ic:  0    1    2    3    4       5    ...  8        9   ...  16   nodo
+   iw: {0}  {1}  {2}  {3}  {4,5}   {6}  ... {9,10}   {11} ... {18}   pesi (due per i nodi di confine)
+   */
    std::vector<std::vector<i32>> _from_ic_to_iw;
-   /// Conversion map from index in the weight array to sub-interval index (idx -> a)
+   /* Conversion map from index in the weight array to sub-interval index (idx -> a)
+   iw:  0 1 2 3 4 | 5 6 7 8 9 | 10 ... 18 pesi
+   a:   0 0 0 0 0 | 1 1 1 1 1 |  2 ...  2 sottointervalli
+   */
    std::vector<size_t> _from_idx_to_inter;
 
    /// Weight derivative matrix
+   ///derivata di f sui nodi. Per il nodo k del sottointervallo a = [u_a, u_{a+1}]:
+   ///
+   ///   df/dx(x_k) = du/dx(x_k) * dt/du * sum_{j nel blocco a} f_{x(a,j)} * l_j'(t_k)
+   ///              = tis_d(x_k) * (-2/(u_{a+1}-u_a)) * sum_j _der_matrix[j][k] * f[_from_iw_to_ic[j]]
+   
    std::vector<std::vector<double>> _der_matrix;
+
    /// Vector of indexes in the weight array corresponding to intervals boundaries (dim = num
    /// intervals + 1)
+   ///_delim_indexes = {0, 5, 10, 19} dove comincia il prossimo sottointervallo +  valore finale indice di peso
+   ///iw:   0 1 2 3 4 | 5 6 7 8 9 | 10 11 ... 18
    std::vector<size_t> _delim_indexes;
 
    /// Vector of integrals of the weights
@@ -303,7 +320,18 @@ struct Grid1D {
    i32 c_size_li = 0;
 };
 
-template <typename O, typename T>
+
+/*
+make_zero_container is a function that given the size, creates a container of that size ex:
+
+auto fj = Discretize<std::vector<double>, double>(grid, foo, [](size_t n) { return std::vector<double>(n, 0.); });
+
+auto zeri = [](size_t n) { return std::vector<double>(n, 0.); };
+
+std::vector<double> zero_container(size_t n) { return std::vector<double>(n, 0.); }
+
+*/
+template <typename O, typename T>   // T ReturnType O Container in[i]
 requires cpt::InterpolateCompatible<T, O>
 O Discretize(const Grid1D &grid, const std::function<T(double)> &fnc,
              const std::function<O(size_t)> &make_zero_container)

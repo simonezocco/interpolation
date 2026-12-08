@@ -27,7 +27,7 @@ public:
 
    double &operator()(size_t i, size_t j)
    {
-      return _data[j + i * _rows];
+      return _data[j + i * _cols];
    }
 
    size_t rows()

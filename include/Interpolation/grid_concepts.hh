@@ -7,8 +7,11 @@
 namespace Interpolation
 {
 
-using index_t = i32;
-
+using index_t = i32; 
+/*indexes with sign for operations with indexes (partial operation can be negative and size_t would result in a enormous number)
+for Eigen library which uses std::int32_t and for reversed-for cycles 
+( given n, for (Index i = n - 1; i >= 0; --i) works only with signed integer)
+*/
 namespace cpt
 {
 
@@ -25,28 +28,35 @@ namespace cpt
  * @note Albeit rare, InnerType needs not to be a container of ReturnType objects,
  * it suffice that InnerType is indexable and (InnerType[i] * w) can be summed to
  * the ReturnTpe object
+ * 
+ * InnerType tipically a container double*, array, vector<double> for f(x_j) = f_j on the nodes
+ * ReturnType tipically double for f(y) interpolated point
  */
-template <class ReturnType, class InnerType>
+template <class ReturnType, class InnerType> //class è come typename, vuole un tipo
 concept InterpolateCompatibleIndex
     = requires(ReturnType t, const InnerType &in, index_t i, double w) {
-         { in[i] };
-         { t += in[i] * w } -> std::same_as<ReturnType &>;
+         { in[i] }; //l'operazione deve compilare
+         { t += in[i] * w } -> std::same_as<ReturnType &>; //l'operazione += restituisce un riferimento a t es double&, questo per usarlo in espressioni o fare concatenazioni di +=
       } || requires(ReturnType t, const InnerType &in, size_t i, double w) {
          { in[i] };
          { t += in[i] * w } -> std::same_as<ReturnType &>;
       };
 
 // "Element has .Evaluate(args...) and that result can be accumulated like before"
+/*Es funzione a parametro fissato z=3 x->f(x,z) o funzione a due variabili discretizzabile
+in x e valutabile esattamente in z. Quindi Return Type double f(x,z) 
+e InnerType funzioni definite con le CLASSI*/
 template <class ReturnType, class InnerType, class... Args>
 concept InterpolateCompatibleEvaluate
     = requires(ReturnType t, const InnerType &in, index_t i, double w, Args &&...args) {
-         { in[i].Evaluate(std::forward<Args>(args)...) };
+         { in[i].Evaluate(std::forward<Args>(args)...) };   //forward per passare i valori come Ivalue o temporanei, altrimenti li passa come Ivalue dentro la funzione sempre
          { t += in[i].Evaluate(std::forward<Args>(args)...) * w } -> std::same_as<ReturnType &>;
       } || requires(ReturnType t, const InnerType &in, size_t i, double w, Args &&...args) {
          { in[i].Evaluate(std::forward<Args>(args)...) };
          { t += in[i].Evaluate(std::forward<Args>(args)...) * w } -> std::same_as<ReturnType &>;
       };
 
+// Stessa cosa ma con std::vector<std::function<double(double)>> dove ogni elemento in[i] può chiamare l'operatore () es in[i](x,y)
 template <class ReturnType, class InnerType, class... Args>
 concept InterpolateCompatibleFunctor
     = requires(ReturnType t, const InnerType &in, index_t i, double w, Args &&...args) {
@@ -57,6 +67,7 @@ concept InterpolateCompatibleFunctor
          { t += in[i](std::forward<Args>(args)...) * w } -> std::same_as<ReturnType &>;
       };
 
+// per fare "overloading" di Template functions, il requires così sceglie quale dei tre soddisfa, per interpolate in realtà si userà if constexpr per generare la funzione con i parametri giusti
 template <class ReturnType, class InnerType, class... Args>
 concept InterpolateCompatible = InterpolateCompatibleIndex<ReturnType, InnerType>
                              || InterpolateCompatibleEvaluate<ReturnType, InnerType, Args...>
@@ -87,6 +98,8 @@ concept Index2DVecVec = requires(const Container &c, index_t i, index_t j) {
  *
  * @warning Index types supported are only size_t and index_t
  */
+
+ //Per interpolazioni in due varibili f(x_i,y_j)
 template <class Container>
 concept Index2DMat = requires(const Container &c, index_t i, index_t j) {
    { c(i, j) };

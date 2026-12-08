@@ -18,7 +18,7 @@ struct log_log_mu2_maps {
    /// Log(Lambda^2) = Log(0.2^2)
    static constexpr double LLambda2 = -3.2188758248682006;
 
-   /// To inteprolation space
+   /// To interpolation space
    static double tis(double t)
    {
       return std::log(t - LLambda2);
@@ -65,7 +65,7 @@ struct identity_maps {
    }
 };
 
-/// Logarithmic map towards lower limit, with regularized end points
+/// Logarithmic map towards lower limit, with regularized end points x in [0,1] addensa vicino a 0
 struct log_0_maps {
    static constexpr double eps = 1.0e-3;
 
@@ -91,7 +91,7 @@ struct log_0_maps {
    }
 };
 
-/// Logarithmic map towards upper limit, with regularized end points
+/// Logarithmic map towards upper limit, with regularized end points [0,1] addensa vicino a 1
 struct log_1_maps {
    static constexpr double eps = 1.0e-3;
 
@@ -117,6 +117,7 @@ struct log_1_maps {
    }
 };
 
+// [0,1] addensa vicino a 0 e 1
 struct atanh_maps {
    static constexpr double eps = 1.0e-3;
 
@@ -142,12 +143,13 @@ struct atanh_maps {
    }
 };
 
+
 template <double P, double E>
 struct powlaw_0_maps {
    static constexpr double p   = P;
    static constexpr double eps = E;
 
-   /// To inteprolation space
+   /// To inteprolation space   [0,b]       \\p<0 addensa vicino a 0 con legge di potenza, per p>0 addensa vicino a b ma l'intervallo è rovesciato, controllare Grid1D
    static double tis(double t)
    {
       return -pow(t + eps, p);
