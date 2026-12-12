@@ -5,6 +5,7 @@
 #include "Interpolation/generic_grid.hh"
 #include "Interpolation/grid_maps.hh"
 #include "Interpolation/grid_concepts.hh"
+#include "Interpolation/gauss_kronrod.hh"
 #include <cstdint>
 
 namespace Interpolation
@@ -25,8 +26,8 @@ public:
    /**
     * @brief Construct a new SingleDiscretizationInfo from the specified parameters
     *
-    * @param inter           Intervals division points in the physical variable
-    * @param g_size          Polynomial degree in each interval
+    * @param inter           Intervals division points in the physical variable ex {0.0, 0.2, 1.0} 2 intervals
+    * @param g_size          Polynomial degree in each interval ex. {16, 16} 2 intervals
     * @param to_i_space      Map from physical space to interpolation space (default: identity)
     * @param to_i_space_der  Derivative map from physical space to interpolation space (default:
     * 'one' fnc)
@@ -100,7 +101,7 @@ struct Grid1D {
     * @brief Get the support of the `index`-th weight in interpolation space
     *
     * @param index The index of the weight
-    * @return std::pair<double, double> The support of the weight (low, high)
+    * @return std::pair<double, double> The support of the weight (u_low, u_high)
     */
    std::pair<double, double> get_support_weight_aj(size_t index) const
    {
@@ -111,7 +112,7 @@ struct Grid1D {
     * @brief Get the support of the `index`-th weight in physical space
     *
     * @param index The index of the weight
-    * @return std::pair<double, double> The support of the weight (low, high)
+    * @return std::pair<double, double> The support of the weight (x_low, x_high)
     */
    std::pair<double, double> get_phys_support_weight_aj(size_t index) const
    {
@@ -120,7 +121,7 @@ struct Grid1D {
 
    /**
     * @brief Get Reference to standard grid for the given weight index
-    *
+    *        return by reference to g._stored_grids.at(_d_info.grid_sizes[_from_idx_to_inter[j]])
     */
    const Chebyshev::StandardGrid &get_std_grid(size_t j) const
    {
@@ -130,13 +131,20 @@ struct Grid1D {
    /**
     * @brief Interpolate on the grid
     *
-    * @tparam ReturnType The type of the output variable
+    * @tparam ReturnType The type of the output variable: double, std::complex<double>
     * @tparam InnerType The type of the inner variable (indexable container, with elements of
     * type ReturnType)
     * @param y the point in which the interpolation is requested
     * @param input The input discretization container, contains the discretized values on the
-    * grid
+    * grid. For a function of 2 variables ex. a vector of functions in z discretized in x
+    * std::vector<std::function<double(double)>> g(grid.c_size);
+    * g[j] = [xj](double z) { return f(xj, z); };       // value at node j = a function of z
     * @param make_zero Create a `zero` object of type ReturnType
+    * The template doesn't know how to initialize it to zero
+      []()    { return 0.; }                                // double
+      []()    { return std::complex<double>(0., 0.); }      // complex
+      []()    { return std::valarray<double>(0., 3); }      // vector of length 3
+    * @param args arguments to be passed to the input es function of 2 variables f(x,z) discretized in x
     * @return The interpolated value
     *
     * @warning ReturnType and InnerType must satisfy the `cpt::InterpolateCompatible<ReturnType,
@@ -145,11 +153,13 @@ struct Grid1D {
     */
    template <class ReturnType, class InnerType, class... Args>
    requires cpt::InterpolateCompatible<ReturnType, InnerType, Args...>
-   ReturnType interpolate(double y, const InnerType &input,
+   ReturnType interpolate(double x, const InnerType &input,
                           const std::function<ReturnType()> &make_zero, Args &&...args) const
    {
-      const double u = _d_info.to_inter_space(y);
+      const double u = _d_info.to_inter_space(x);
+      
       ReturnType res = make_zero();
+
       for (size_t j = 0; j < size; j++) {
          auto supp = get_support_weight_aj(j);
          if (u < supp.first || u > supp.second) continue;
@@ -212,11 +222,58 @@ struct Grid1D {
    }
 
    /**
-    * @brief Get the double weights object
+    * @brief Get the double weights object Gij = int(W_iW_j)
+    * for int(fg) = sum_ij fi Gij gj
+    * using GK to calculate the integral with default tolls
     *
-    * @return Eigen::MatrixXd int w_i w_j
+    * @return M for example Eigen::MatrixXd or matrix_d defined in Include/default.hh
     */
-   matrix_d get_double_weights();
+   template <class M>
+   requires cpt::Index2DMat<M> || cpt::Index2DVecVec<M>
+   M get_double_weights(const std::function<M(size_t, size_t)>& make_zero_matrix, 
+                              double toll_rel = 1.0e-10, double toll_abs = 1.0e-13 ) const
+   {
+
+      M G = make_zero_matrix(c_size, c_size);
+
+      auto add = [&G](size_t c, size_t d, double v) {
+         if constexpr (cpt::Index2DMat<M>){
+            G(c, d) += v;
+         }
+         else if constexpr (cpt::Index2DVecVec<M>){
+            G[c][d] += v;
+         }
+      };
+      //for each subinterval
+      for( size_t a = 0; a < _d_info.intervals.size(); a++){
+               
+         //estremi in u
+         const double first = _d_info.intervals[a].first;
+         const double second = _d_info.intervals[a].second;
+         const auto& grid      = _stored_grids.at(_d_info.grid_sizes[a]);
+
+         for (size_t i = _delim_indexes[a]; i < _delim_indexes[a+1]; i++){
+            for(size_t j = _delim_indexes[a]; j <= i; j++){
+               
+               //integranda in u int dx = int x'(u) du
+               auto f = [this, i, j, &grid](double u){
+                  return _weights[i](u, grid) * _weights[j](u, grid) * _d_info.to_phys_space_der(u);
+               };
+
+               double integral = GaussKronrod<GK_41>::integrate(f, first, second, toll_rel, toll_abs);
+
+               size_t c = _from_iw_to_ic[i];
+               size_t d = _from_iw_to_ic[j];
+
+               // G symmetric
+               add(c, d, integral);
+               if(c != d) add(d, c, integral);
+            }
+         }
+      }
+      
+      return G;
+   }
 
    /**
     * @brief Computes the discretized integral on the grid
@@ -265,7 +322,8 @@ struct Grid1D {
 
    /// Discretization infos
    SingleDiscretizationInfo _d_info;
-   /// Stored StandardGrids //una per grado p
+   ///  Stored StandardGrid(p) on [-1,1], built once and shared by all subintervals of degree p.
+   /// Members: _p = p, _tj = nodes cos(j*pi/p) (p+1), _betaj, poly_weight =l_j , _Dij = l_j'(t_k)...
    std::map<size_t, Chebyshev::StandardGrid> _stored_grids;
    /// The intepolating weights //tutti i pesi di tutti i sottointervalli (in u l_j(t(u))
    std::vector<std::function<double(double, const Chebyshev::StandardGrid &)>> _weights;
@@ -277,28 +335,30 @@ struct Grid1D {
    std::vector<double> _coord;
    /// Grid1D nodes in interpolation space
    std::vector<double> _coord_inter;
+
    /* Conversion map from index in the weight array to index in the node array (i pesi di confine hanno un nodo condiviso)
    iw:  0 1 2 3 4 | 5 6 7 8 9 | 10 11 12 ... 18 peso l_i
    ic:  0 1 2 3 4 | 4 5 6 7 8 |  8  9 10 ... 16 nodo x_i
    */
    std::vector<i32> _from_iw_to_ic;
+
    /* Conversion map from index in the node array to indexes in the weight array
    ic:  0    1    2    3    4       5    ...  8        9   ...  16   nodo
    iw: {0}  {1}  {2}  {3}  {4,5}   {6}  ... {9,10}   {11} ... {18}   pesi (due per i nodi di confine)
    */
    std::vector<std::vector<i32>> _from_ic_to_iw;
+
    /* Conversion map from index in the weight array to sub-interval index (idx -> a)
    iw:  0 1 2 3 4 | 5 6 7 8 9 | 10 ... 18 pesi
    a:   0 0 0 0 0 | 1 1 1 1 1 |  2 ...  2 sottointervalli
    */
    std::vector<size_t> _from_idx_to_inter;
 
-   /// Weight derivative matrix
+   /// Weight derivative matrix MATRICE A BLOCCHI, uno per sottointervallo
    ///derivata di f sui nodi. Per il nodo k del sottointervallo a = [u_a, u_{a+1}]:
    ///
    ///   df/dx(x_k) = du/dx(x_k) * dt/du * sum_{j nel blocco a} f_{x(a,j)} * l_j'(t_k)
    ///              = tis_d(x_k) * (-2/(u_{a+1}-u_a)) * sum_j _der_matrix[j][k] * f[_from_iw_to_ic[j]]
-   
    std::vector<std::vector<double>> _der_matrix;
 
    /// Vector of indexes in the weight array corresponding to intervals boundaries (dim = num

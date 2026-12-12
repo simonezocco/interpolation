@@ -3,19 +3,27 @@
 namespace Interpolation
 {
 
+
+//namespace anonimo privato per questo file -> no problemi nel linking di più .cc
 namespace
 {
-
-// u=a <=> t=+1
+// Each subinterval u in [u_a, u_(a+1)] has to be mapped to t in [-1,1] to use the interpolation polynomials
+// u=a <=> t=+1 perchè i nodi di Cheb-Lob sono decrescenti in j e partono da 1, così vengono crescenti in u (j=0 t = 1 u = a)
 // u=b <=> t=-1
+
+/// t(u) da u in [a,b] a t in [-1,1]
 double from_ab_to_m1p1(double u, double a, double b) noexcept
 {
    return -2 * (u - a) / (b - a) + 1;
 };
+
+/// u(t) da t in [-1,1] a u in [a,b]
 double from_m1p1_to_ab(double t, double a, double b) noexcept
 {
    return (b - a) * (1 - t) * 0.5 + a;
 };
+
+/// dt/du
 double from_ab_to_m1p1_der(double a, double b) noexcept
 {
    return -2 / (b - a);
@@ -37,7 +45,7 @@ SingleDiscretizationInfo::SingleDiscretizationInfo(std::vector<double> inter,
       throw std::runtime_error("[SingleDiscretizationInfo] Incompatible sizes for number of "
                                "subintervals ("
                                + std::to_string(inter.size() - 1)
-                               + ") andentries in the "
+                               + ") and entries in the "
                                  "vector of number of points for each subinterval ("
                                + std::to_string(g_size.size()) + ")");
    }
@@ -45,37 +53,47 @@ SingleDiscretizationInfo::SingleDiscretizationInfo(std::vector<double> inter,
       intervals[i]      = {to_i_space(inter[i]), to_i_space(inter[i + 1])};
       intervals_phys[i] = {inter[i], inter[i + 1]};
    }
+
+   // Check on order of intervals in x and in u
+   for (size_t i = 0; i < intervals.size(); i++) {
+   if (!(intervals_phys[i].first < intervals_phys[i].second))
+      throw std::invalid_argument("[SingleDiscretizationInfo] x_i in inter must be strictly increasing (interval "
+                                  + std::to_string(i) + ")");
+   if (!(intervals[i].first < intervals[i].second))
+      throw std::invalid_argument("[SingleDiscretizationInfo] u_i and so the function to_i_space must be increasing (interval "
+                                  + std::to_string(i) + ")");
+}
+
 };
 
-double Grid1D::get_der_matrix(size_t a, size_t j, size_t b, size_t k) const
-{
-   if (a != b) return 0.0;
-   return _stored_grids.at(_d_info.grid_sizes[a])._Dij[j][k];
-}
 
 Grid1D::Grid1D(const SingleDiscretizationInfo &d_info) : _d_info(d_info)
 {
    size = 0;
    if (d_info.intervals.size() == 0) {
       size_li   = 0;
-      c_size    = 0;
+      c_size    = 0; // otherwise c_size = size - d_info.intervals.size() + 1; below would give a phantom node
       c_size_li = 0;
       return;
    }
 
    for (size_t i = 0; i < d_info.intervals.size(); i++) {
-      // NOTE: This works ok because grid_sizes stores N, but the points are N+1 always
+      // NOTE: This works ok because grid_sizes stores p degree of polynomial, but the points are p+1 always
       // NOTE: This is implementation of non-overlapping grids, leading to simpler weights
       // TODO: Interpolation was good in tests, but I need to check that the Kernels are not screwed
-      // by this
+      // For subtraction integral Kernels see [1] below
+
       size += d_info.grid_sizes[i] + 1;
+
+      // in map .find gives a pointer if the element with that key is found, otherwise gives a special pointer .end() = NOT FOUND
+      // OR if (!_stored_grids.contains(d_info.grid_sizes[i]))
       if (_stored_grids.find(d_info.grid_sizes[i]) == _stored_grids.end()) {
          _stored_grids.emplace(d_info.grid_sizes[i], Chebyshev::StandardGrid(d_info.grid_sizes[i]));
       }
    }
 
-   size_li   = static_cast<index_t>(size);
-   c_size    = size - d_info.intervals.size() + 1;
+   size_li   = static_cast<index_t>(size);   //size in signed integer
+   c_size    = size - d_info.intervals.size() + 1; // nodes = weights - intervals + 1 (I have 2 weight per ending node of a subinterval)
    c_size_li = static_cast<index_t>(c_size);
 
    _weights.resize(size);
@@ -86,13 +104,15 @@ Grid1D::Grid1D(const SingleDiscretizationInfo &d_info) : _d_info(d_info)
 
    _coord.resize(c_size);
    _coord_inter.resize(c_size);
-   _delim_indexes.resize(d_info.intervals.size() + 1);
+   _delim_indexes.resize(d_info.intervals.size() + 1); // idx where first subinterval starts + beginning 0 {0, 5, 10, 19}
 
    _der_matrix.resize(size);
    for (size_t i = 0; i < size; i++)
       _der_matrix[i].resize(size);
 
    // No check on order of the interval
+   // **Added on SingleDiscretizationInfo
+   //index_t signed integer
    index_t index       = 0;
    index_t index_coord = 0;
    for (size_t a = 0; a < d_info.intervals.size(); a++) {
@@ -102,7 +122,7 @@ Grid1D::Grid1D(const SingleDiscretizationInfo &d_info) : _d_info(d_info)
 
       for (size_t j = 0; j <= d_info.grid_sizes[a]; j++) {
          // NOTE: _coord stores only the UNIQUES coordinates
-
+         // (not the right endpoint of a subinterval or we are in the last subinterval)
          if (j != d_info.grid_sizes[a] || (a == d_info.intervals.size() - 1)) {
             _coord_inter[index_coord]
                 = from_m1p1_to_ab(sg.t(j), d_info.intervals[a].first, d_info.intervals[a].second);
@@ -112,15 +132,19 @@ Grid1D::Grid1D(const SingleDiscretizationInfo &d_info) : _d_info(d_info)
 
          _from_iw_to_ic[index]     = index_coord;
          _from_idx_to_inter[index] = a;
-         if (j != d_info.grid_sizes[a]) index_coord++;
+         if (j != d_info.grid_sizes[a]) index_coord++; //increases only if not the right endpoint of subinter. [a,b] [b,c]...
 
          // Note: in order to have proper assignement operator
          // I cannot use [this] in the lambdas. Hence, I need to
          // pass the needed variables by value to the lambdas.
+         // SEE [2] below
          size_t cached_int_size                 = _d_info.intervals.size();
          std::pair<double, double> cached_inter = _d_info.intervals[a];
 
          // ------------------------------
+         //   condition_x for the half open convention
+         //   not last subinterval:  first <= u <  second   -> [first, second)
+         //   last subinterval:      first <= u <= second   -> [first, second]
          _weights[index] = [a, j, cached_int_size,
                             cached_inter](double u, const Chebyshev::StandardGrid &sg) -> double {
             double res = 0;
@@ -136,6 +160,10 @@ Grid1D::Grid1D(const SingleDiscretizationInfo &d_info) : _d_info(d_info)
          };
 
          // ------------------------------
+         //wj(u) = lj(t(u))
+         // dwj/du = (dlj/dt) * (dt/du); du/dx is applied later in interpolate_der
+         // df/dx = sum_j fj * [ (dlj/dt) * (dt/du) ] * (du/dx)
+
          _weights_der[index] = [a, j, cached_int_size, cached_inter](
                                    double u, const Chebyshev::StandardGrid &sg) -> double {
             double res = 0;
@@ -143,14 +171,15 @@ Grid1D::Grid1D(const SingleDiscretizationInfo &d_info) : _d_info(d_info)
             bool condition_x
                 = a == cached_int_size - 1 ? u <= cached_inter.second : u < cached_inter.second;
             if (u >= cached_inter.first && condition_x) {
-               const double dl_dx = from_ab_to_m1p1_der(cached_inter.first, cached_inter.second);
-               const double dw_dl = sg.poli_weight_der(
+               const double dt_du = from_ab_to_m1p1_der(cached_inter.first, cached_inter.second);
+               const double dlj_dt = sg.poli_weight_der(
                    from_ab_to_m1p1(u, cached_inter.first, cached_inter.second), j);
-               res += dw_dl * dl_dx;
+               res += dlj_dt * dt_du;
             }
 
             return res;
          };
+         // For subtraction prescriptions w(u) - 1
          _weights_sub[index] = [a, j, cached_int_size, cached_inter](
                                    double u, const Chebyshev::StandardGrid &sg) -> double {
             double res = 0;
@@ -165,6 +194,7 @@ Grid1D::Grid1D(const SingleDiscretizationInfo &d_info) : _d_info(d_info)
             return res;
          };
 
+         ///   _der_matrix[(a,j)][(b,k)] = l_j'(t_k) for a = b same subinterval
          index_t inner_index = 0;
          for (size_t b = 0; b < d_info.intervals.size(); b++) {
             for (size_t k = 0; k <= d_info.grid_sizes[b]; k++) {
@@ -174,6 +204,7 @@ Grid1D::Grid1D(const SingleDiscretizationInfo &d_info) : _d_info(d_info)
          index++;
       }
    }
+   // I add last index of last subinterval + 1
    _delim_indexes[d_info.intervals.size()] = index;
 
    _from_ic_to_iw.resize(c_size);
@@ -182,4 +213,44 @@ Grid1D::Grid1D(const SingleDiscretizationInfo &d_info) : _d_info(d_info)
    }
 }
 
+
+double Grid1D::get_der_matrix(size_t a, size_t j, size_t b, size_t k) const
+{
+   if (a != b) return 0.0;
+   return _stored_grids.at(_d_info.grid_sizes[a])._Dij[j][k];
+}
+
 } // namespace Interpolation
+
+// [1]
+      // Kernel: g(x) = int dy K(x,y) f(y)  -->  g(x_i) = sum_c M_ic f(x_c),  M_ic = int dy K(x_i,y) W_c(y)
+      // (W_c = at the node c, has 2 terms if ending node of a subinterval = w_n - w_0 
+      // PROBLEM: {with w_n supported in the left half interval}).
+      // If K is singular for y -> x_i (typical) one subtracts W_c(x_i):
+      //   M_ic = int K [W_c(y) - W_c(x_i)] + W_c(x_i) int K, with intK analytically computed
+      // PROBLEM: if x_i is an ending node of an internal subinterval, w_n of the LEFT subinterval
+      // gives 0 in x_i (half open interval [a,x_i)) instead of 1 -> K pole not cancelled.
+      // Solution: use W_c(x_i) = delta_ic (Lagrange polynomials), never W_c(x_i)
+      // Inside the interval everything is fine (GK with gauss points doesn't evaluate at the start and end points).
+      // TODO: f = 1, sum_c M_ic = int K(x_i,y) dy.
+// [2]
+      // Lambdas stored in _weights must NOT capture [this]: the default copy/move of Grid1D copies that pointer unchanged,
+      // pointing to the previous object Grid1D b = a; __this inside the lambda object being copied still points to &a.
+      // so a copied/moved grid would use the original object's data.
+      // [*this] is no fix as it would create a whole copy and nested lambdas. boom.
+      // Hence: capture by value.
+      //
+      // Compiler turns a lambda into a struct that STORES the pointer [this]
+      //
+      //   struct __lambda {
+      //      Grid1D* __this;                    // copy of 'this' taken when the lambda is created
+      //      size_t  a, j;
+      //      double operator()(double u, const StandardGrid& sg) const {
+      //         auto inter = __this->_d_info.intervals[a];   // members read through the stored pointer
+      //         ...
+      //      }
+      //   };
+      //   _weights[index] = __lambda{ this, a, j };
+      //
+      // Copying/moving Grid1D copies _weights, hence __this for each lambda stored in weights[k] unchanged: the new grid's weights
+      // still point to the original object (wrong data)
