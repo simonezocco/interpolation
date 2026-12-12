@@ -166,6 +166,8 @@ double StandardGrid::interpolate(double t, const vector_d &fj, size_t start, siz
       }
       return sum;
    }
+   default:
+   throw std::invalid_argument("[StandardGrid::interpolate] unknown STRATEGY");
    }
 }
 
@@ -219,6 +221,8 @@ double StandardGrid::interpolate_der(double t, const vector_d &fj, size_t start,
       }
       return sum;
    }
+   default:
+   throw std::invalid_argument("[StandardGrid::interpolate] unknown STRATEGY");
    }
 }
 
