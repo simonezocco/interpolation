@@ -225,7 +225,9 @@ struct Grid1D {
     * @brief Get the double weights object Gij = int(W_iW_j)
     * for int(fg) = sum_ij fi Gij gj
     * using GK to calculate the integral with default tolls
-    *
+    * @param make_zero_matrix function that creates a zero initialized matrix of the chosen type
+    * @param toll_rel relative tolerance for GK<41> on the subintervals
+    * @param toll_abs absolute tolerance for GK<41> on the subintervals
     * @return M for example Eigen::MatrixXd or matrix_d defined in Include/default.hh
     */
    template <class M>
@@ -278,19 +280,97 @@ struct Grid1D {
    /**
     * @brief Computes the discretized integral on the grid
     *
-    * @param integrand The integrand function, depends on (x, y)
-    * @param weight_fnc Eventual weight Q function of (y)
-    * @return Eigen::MatrixXd The discretized representation of
-    * the integral
-    * \f[
-    *   \int_l^u dy K(x_i, y) Q(y) w_j(y) \equiv M_{ij}
-    * \f]
+    * @param make_zero_matrix function that creates a zero initialized matrix of the chosen type
+    * @param kernel The kernel function K(x, y)
+    * @param weight_Q Eventual weight Q function of (y)
+    * @param toll_rel relative tolerance for GK<41> on each subintervals
+    * @param toll_abs absolute tolerance for GK<41> on each subintervals
+    * @return Mat The discretized representation of the integral
+    *
+    * PROBLEM: solve g(x) = int dy K(x, y) Q(y) f(y)
+    *          M_ic = int dy K(x_i, y) Q(y) W_c(y)
+    *          g(x_i) ~ sum_c M_ic f(x_c)
+    * 
+    *  Output on the nodes (same form as the input): g(x_i)
+    *  Error: interpolation of f(y) ~ p(y) = sum_c f_c W_c(y) + quadrature error GK for the integral
+    * 
+    *  g(x) at any x by interpolation of g_i
+    *  Error: same + interpolation error for g(x) ~ q(x) = sum_c g_c W_c(x)
+    * 
     */
-   matrix_d integrate(
-       const std::function<double(double, double)> &integrand,
-       const std::function<double(double)> &weight_fnc = [](double) {
-          return 1.;
-       }) const;
+   template <class Mat>
+   requires cpt::Index2DMat<Mat> || cpt::Index2DVecVec<Mat>
+   Mat integrate_kernel(const std::function<Mat(size_t, size_t)>& make_zero_matrix, const std::function<double(double, double)> &kernel,
+               const std::function<double(double)> &weight_Q = [](double) {return 1.;},
+               double toll_rel = 1e-10, double toll_abs = 1e-13) const
+   {
+      Mat M = make_zero_matrix(c_size, c_size);
+
+      auto add = [&M](size_t i, size_t c, double v) {
+         if constexpr (cpt::Index2DMat<Mat>){
+            M(i, c) += v;
+         }
+         else if constexpr (cpt::Index2DVecVec<Mat>){
+            M[i][c] += v;
+         }
+      };
+
+      for( size_t i = 0; i < c_size; i++){
+
+         const double x_i = _coord[i];
+
+         for(size_t a = 0; a < _d_info.intervals.size(); a++){
+
+            //estremi in u
+            const double first  = _d_info.intervals[a].first;
+            const double second = _d_info.intervals[a].second;
+            const auto&  grid   = _stored_grids.at(_d_info.grid_sizes[a]);
+            
+            //weight indexes for the subinterval a
+            for (size_t iw = _delim_indexes[a]; iw < _delim_indexes[a+1]; iw++){
+
+
+               auto f = [&](double u){
+                  const double y = _d_info.to_phys_space(u);
+                  return kernel(x_i, y) * weight_Q(y) * _weights[iw](u, grid) * _d_info.to_phys_space_der(u);
+               };
+
+               double integral = GaussKronrod<GK_41>::integrate(f, first, second, toll_rel, toll_abs);
+
+               size_t c = _from_iw_to_ic[iw];
+
+               add(i, c, integral);
+            }
+         }
+      }
+      return M;
+   }
+
+   /**
+    * @brief Computes the integral operator directly at any point x (no matrix)
+    *
+    * @param x The point where g is evaluated
+    * @param kernel The kernel K(x, y)
+    * @param fj The values of f on the nodes (e.g. from Discretize)
+    * @param weight_Q Eventual weight Q(y)
+    * @param toll_rel relative tolerance for GK<41> on each subintervals
+    * @param toll_abs absolute tolerance for GK<41> on each subintervals
+    * @return double g(x)
+    *
+    * PROBLEM: solve g(x) = int dy K(x, y) Q(y) f(y)   at a given x
+    *          g(x) ~ int dy K(x, y) Q(y) p(y),   p(y) = sum_c f_c W_c(y)
+    *
+    *  Output: a single value g(x), one GK integral per call
+    *  Error: interpolation of f(y) ~ p(y) + quadrature error GK for the integral
+    *         (no interpolation of g, better if K(x,y) not smooth in x)
+    * ((the grid x_i built to resolve f(y) in y, but maybe not fit to resolve K(x,y) in x))
+    *
+    *  For x = x_i coincides with g(x_i) = sum_c M_ic f_c, and M_ic with integrate_kernel
+    */
+   double integrate_kernel_at_x(double x, const std::function<double(double, double)> &kernel,
+                   const std::vector<double> &fj,
+                   const std::function<double(double)> &weight_Q = [](double) { return 1.; },
+                   double toll_rel = 1e-10, double toll_abs = 1e-13) const;
 
    /**
     * @brief Computes the integral on the grid

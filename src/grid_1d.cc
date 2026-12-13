@@ -220,6 +220,37 @@ double Grid1D::get_der_matrix(size_t a, size_t j, size_t b, size_t k) const
    return _stored_grids.at(_d_info.grid_sizes[a])._Dij[j][k];
 }
 
+double Grid1D::integrate_kernel_at_x(double x, const std::function<double(double, double)> &kernel,
+                   const std::vector<double> &fj,
+                   const std::function<double(double)> &weight_Q,
+                   double toll_rel, double toll_abs) const
+{
+   
+   double res = 0;
+
+   auto f = [&](double u){
+
+      const double y = _d_info.to_phys_space(u);
+      const double p = interpolate<double>(y, fj, [](){return 0.;});
+
+      return kernel(x, y) * weight_Q(y) * p * _d_info.to_phys_space_der(u);
+   };
+
+
+   for(size_t a = 0; a < _d_info.intervals.size(); a++){
+
+      //estremi in u
+      const double first  = _d_info.intervals[a].first;
+      const double second = _d_info.intervals[a].second;
+
+      double integral = GaussKronrod<GK_41>::integrate(f, first, second, toll_rel, toll_abs);
+
+      res += integral;
+   };
+
+   return res;
+}
+
 } // namespace Interpolation
 
 // [1]
