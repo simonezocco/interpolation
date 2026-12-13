@@ -324,6 +324,9 @@ size_t warning_threshold = 1; //quando mi dà gli avvisi per too_small_count
 
 } //inizializzo con i primi valori su tutto [A,B],namespace vuoto così e muore qui
 
+   bool converged = false;
+   bool stopped = false;
+
    for (size_t iters = 0; iters < max_refine; iters++){
 
       if (!std::isfinite(curr_res)) {
@@ -338,7 +341,10 @@ size_t warning_threshold = 1; //quando mi dà gli avvisi per too_small_count
       }
 
       const double tolerance = std::max(toll_abs, toll_rel * std::fabs(curr_res));
-      if (curr_err <= tolerance) break;
+      if (curr_err <= tolerance){
+         converged = true;
+         break;
+      }
 
       //   Tolleranza mista:
       //   err <= toll_abs   oppure   err <= toll_rel * |I|
@@ -352,7 +358,7 @@ size_t warning_threshold = 1; //quando mi dà gli avvisi per too_small_count
                 << too_small_cnt << " intervals too small to be divided "
                 << " (error = " << curr_err 
                 << ", requested tolerance = " << tolerance << ")\n";
-         
+         stopped = true;
          break;
        } //se la coda è vuota e tutti gli intervalli sono troppo piccoli
 
@@ -360,6 +366,8 @@ size_t warning_threshold = 1; //quando mi dà gli avvisi per too_small_count
             std::cerr << "[GaussKronrod::integrate_err]: max intervals reached ("
              << max_intervals << "), current error = " << curr_err
              << ", requested tolerance = " << tolerance << ")\n";
+         
+         stopped = true;
          break;
       }
       
@@ -400,7 +408,19 @@ size_t warning_threshold = 1; //quando mi dà gli avvisi per too_small_count
 
 
    } //for
-
+  
+    // The for loop can end because it reaches a break, so it's stopped = true, and has their own warning
+    // Otherwise if it converges = true or if it reaches max_refine. This covers the third case
+   if (!converged && !stopped) {
+    //Control on last cycle. As the convergence control is at the beginning of the for,
+    // and it's not reached if the last iteration makes the integral converge.
+      const double tolerance = std::max(toll_abs, toll_rel * std::fabs(curr_res));
+      if (curr_err > tolerance){
+      std::cerr << "[GaussKronrod::integrate_err]: max_refine reached = " << max_refine
+                 << ", error = " << curr_err << ", requested tolerance = " << tolerance << "\n";
+      }
+   }
+   
    return Result{.res = curr_res, .err = curr_err};
 } //Integrate_err
 
@@ -463,6 +483,8 @@ double curr_res = 0;
 double curr_err = 0;
 size_t too_small_cnt = 0; //quante volte subinterval_too_small dà true
 size_t warning_threshold = 1; //quando mi dà gli avvisi per too_small_count
+size_t abandoned = 0;   // intervals dropped without reaching their tolerance (because too_small or max_depth reached)
+
 
 //initialization
    {
@@ -513,7 +535,7 @@ for (size_t iters = 0; iters < max_refine; iters++) {
          // Do not push back the interval, so that is no longer in the queue for
          // further, useless, refinements. Do not update the total result so that
          // this interval has its contribution 'frozen'
-
+          abandoned++;
           if ((++too_small_cnt) == warning_threshold) {
                std::cerr << "[GaussKronrod::integrate_rec_err]: " << too_small_cnt
                 << " too small intervals to be divided within the double precision"
@@ -526,6 +548,7 @@ for (size_t iters = 0; iters < max_refine; iters++) {
       }
 
       if (current.depth >= max_depth) {
+         abandoned++;
          // We subdivided too many times a single interval.
            std::cerr << "[GaussKronrod::integrate_rec_err]: max depth reached ("
              << max_depth << "), for the interval = [ " << current.low << ", " << current.high << " ]"
@@ -550,6 +573,14 @@ for (size_t iters = 0; iters < max_refine; iters++) {
       curr_res += first.res + second.res - current.e.res;
       curr_err += first.err + second.err - current.e.err;
 
+   }
+
+   // If the stack is not empty, max_refine has been reached. Even if the stack is empty I can have abandoned subintervals
+   // without reaching tolerance because too small, or max depth reached
+   if (!stack.empty() || abandoned > 0) {
+      std::cerr << "[GaussKronrod::integrate_rec_err]: tolerance not reached on some subintervals: "
+                << stack.size() << " left after max_refine, " << abandoned
+                << " abandoned (too small / max depth); GLOBAL error = " << curr_err << "\n";
    }
 
    return Result{ .res = curr_res, .err = curr_err };
