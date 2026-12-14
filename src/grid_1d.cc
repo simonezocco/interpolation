@@ -213,7 +213,7 @@ Grid1D::Grid1D(const SingleDiscretizationInfo &d_info) : _d_info(d_info)
    }
 
    _integral_weights = integrate([](double) { return 1.; });
-   
+
 }
 
 
@@ -297,18 +297,30 @@ vector_d Grid1D::integrate(const std::function<double(double)> &kernel, double t
 
 } // namespace Interpolation
 
-// [1]
+      // [1]
       // Kernel: g(x) = int dy K(x,y) f(y)  -->  g(x_i) = sum_c M_ic f(x_c),  M_ic = int dy K(x_i,y) W_c(y)
-      // (W_c = at the node c, has 2 terms if ending node of a subinterval = w_n - w_0 
-      // PROBLEM: {with w_n supported in the left half interval}).
-      // If K is singular for y -> x_i (typical) one subtracts W_c(x_i):
+      // (W_c = at the node c, has 2 terms if ending node of a subinterval = w_n + w_0 
+      // CASE: {with w_n supported in the left half subinterval}.
+      // If K is singular for y -> x_i (typical, Kernels usually have diagonal part singular) one subtracts W_c(x_i):
+      // [K with a SIMPLE POLE like 1/(y-x_i), W_i(y) - W_i(x_i) = (y - x_i) * W'_i(x_i) + o(y-x_i)]
       //   M_ic = int K [W_c(y) - W_c(x_i)] + W_c(x_i) int K, with intK analytically computed
       // PROBLEM: if x_i is an ending node of an internal subinterval, w_n of the LEFT subinterval
       // gives 0 in x_i (half open interval [a,x_i)) instead of 1 -> K pole not cancelled.
       // Solution: use W_c(x_i) = delta_ic (Lagrange polynomials), never W_c(x_i)
       // Inside the interval everything is fine (GK with gauss points doesn't evaluate at the start and end points).
-      // TODO: f = 1, sum_c M_ic = int K(x_i,y) dy.
-// [2]
+      //
+      // OVERVIEW: K(x_i, y) singular for y -> x_i
+      // Subtraction:
+      // g(x_i) = int dy K(x_i, y) [f(y) - f(x_i)]  +  f(x_i) int dy K(x_i, y)
+      // 
+      // (f(y) - f(x_i) ~ (y - x_i) * f'(x_i) cancels simple pole)
+      // (int K: analytically)
+      //
+      //     f(y) - f(x_i) ~ sum_c f_c [W_c(y) - delta_ic] = p(y) - f_i:
+      //     M_ic = int dy K(x_i, y) [W_c(y) - delta_ic]  +  delta_ic int dy K(x_i, y)
+      //     g(x_i) ~ sum_c M_ic f_c
+
+      // [2]
       // Lambdas stored in _weights must NOT capture [this]: the default copy/move of Grid1D copies that pointer unchanged,
       // pointing to the previous object Grid1D b = a; __this inside the lambda object being copied still points to &a.
       // so a copied/moved grid would use the original object's data.
