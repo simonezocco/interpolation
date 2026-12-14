@@ -211,6 +211,9 @@ Grid1D::Grid1D(const SingleDiscretizationInfo &d_info) : _d_info(d_info)
    for (size_t i = 0; i < _from_iw_to_ic.size(); i++) {
       _from_ic_to_iw[_from_iw_to_ic[i]].push_back(i);
    }
+
+   _integral_weights = integrate([](double) { return 1.; });
+   
 }
 
 
@@ -226,6 +229,12 @@ double Grid1D::integrate_kernel_at_x(double x, const std::function<double(double
                    double toll_rel, double toll_abs) const
 {
    
+   if (fj.size() != c_size)
+   throw std::invalid_argument("integrate_kernel_at_x: fj has size " + std::to_string(fj.size())
+                               + ", expected " + std::to_string(c_size));
+   if (!std::isfinite(x))
+   throw std::invalid_argument("integrate_kernel_at_x: x is NaN or inf");
+
    double res = 0;
 
    auto f = [&](double u){
@@ -250,6 +259,41 @@ double Grid1D::integrate_kernel_at_x(double x, const std::function<double(double
 
    return res;
 }
+
+
+
+vector_d Grid1D::integrate(const std::function<double(double)> &kernel, double toll_rel, double toll_abs) const
+{
+   vector_d V(c_size, 0.);
+
+   for(size_t a = 0; a < _d_info.intervals.size(); a++){
+
+      //estremi in u
+      const double first  = _d_info.intervals[a].first;
+      const double second = _d_info.intervals[a].second;
+      const auto&  grid   = _stored_grids.at(_d_info.grid_sizes[a]);
+
+      for (size_t iw = _delim_indexes[a]; iw < _delim_indexes[a+1]; iw++){
+
+         auto f = [&](double u){
+
+            const double y = _d_info.to_phys_space(u);
+
+            return kernel(y) * _weights[iw](u, grid) * _d_info.to_phys_space_der(u);
+         };
+
+         double integral = GaussKronrod<GK_41>::integrate(f, first, second, toll_rel, toll_abs);
+
+         V[_from_iw_to_ic[iw]] += integral;
+
+      }
+
+   }
+
+   return V;
+
+}
+
 
 } // namespace Interpolation
 

@@ -61,6 +61,29 @@ public:
 };
 
 /**
+ * TEMPLATE function, there's no need for static or inline
+ * @brief Builds a SingleDiscretizationInfo from a map type
+ *
+ * @tparam PIM struct with the static functions tis, tis_d, tps, tps_d (see grid_maps.hh & grid_concepts.hh)
+ * @param inter Intervals division points in the physical variable ex {0.0, 0.2, 1.0} 2 intervals
+ * @param g_size Grid size of each subinterval (dimension = inter.size() - 1)
+ *
+ * Ex: auto info = make_discretization_info<details::log_0_maps>({0.1, 0.5, 2.}, {16, 16})
+ */
+template <class PIM>
+requires cpt::isPIM<PIM>
+SingleDiscretizationInfo make_discretization_info(std::vector<double> inter,
+                                                  std::vector<size_t> g_size)
+{
+   return SingleDiscretizationInfo(inter, g_size, PIM::tis, PIM::tis_d, PIM::tps, PIM::tps_d);
+}
+
+
+//-------------------------------------------------------------------------------------------------------
+//                         GRID 1D
+//-------------------------------------------------------------------------------------------------------
+
+/**
  * @brief Grid1D struct
  *
  * Containes all the grid points and weights that characterize a grid
@@ -121,11 +144,21 @@ struct Grid1D {
 
    /**
     * @brief Get Reference to standard grid for the given weight index
-    *        return by reference to g._stored_grids.at(_d_info.grid_sizes[_from_idx_to_inter[j]])
+    *        return by const reference to g._stored_grids.at(_d_info.grid_sizes[_from_idx_to_inter[j]])
     */
    const Chebyshev::StandardGrid &get_std_grid(size_t j) const
    {
       return _stored_grids.at(_d_info.grid_sizes[_from_idx_to_inter[j]]);
+   }
+
+   /**
+    * @brief Get Reference to vector_d of the given integral weights
+    *        return by const reference to g._integral_weights
+    */
+
+   const vector_d& get_integral_weights() const
+   { 
+      return _integral_weights;
    }
 
    /**
@@ -312,6 +345,8 @@ struct Grid1D {
          }
          else if constexpr (cpt::Index2DVecVec<Mat>){
             M[i][c] += v;
+         } else {
+            throw std::invalid_argument("Matrix container doesn't support neither M(i,c) += v nor M[i][c] += v");
          }
       };
 
@@ -373,16 +408,22 @@ struct Grid1D {
                    double toll_rel = 1e-10, double toll_abs = 1e-13) const;
 
    /**
-    * @brief Computes the integral on the grid
+    * @brief Computes the integral weights of the grid for a kernel K(y)
     *
-    * @param integrand The integrand function, depends on (y)
-    * @return vector_d The discretized representation of
-    * the integral
-    * \f[
-    *   \int_l^u dy K(y) w_j(y) \equiv V_{j}
-    * \f]
+    * @param kernel The kernel K(y)
+    * @param toll_rel relative tolerance for GK<41> on each subinterval
+    * @param toll_abs absolute tolerance for GK<41> on each subinterval
+    * @return vector_d V_c, of size c_size
+    *
+    * PROBLEM: compute I = int dy K(y) f(y)
+    *          V_c = int dy K(y) W_c(y)
+    *          I ~ sum_c V_c f_c
+    *
+    *  Output: one weight per node
+    *  Error: interpolation of f(y) ~ p(y) = sum_c f_c W_c(y) + quadrature error GK for the integral
+    *
     */
-   vector_d integrate(const std::function<double(double)> &integrand, double eps = 1.0e-10) const;
+   vector_d integrate(const std::function<double(double)> &kernel, double toll_rel = 1e-10, double toll_abs = 1e-13) const;
 
    /**
     * @brief Computes the integral on the grid, subtracted at the lower bound
