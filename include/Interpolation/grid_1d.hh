@@ -425,21 +425,26 @@ struct Grid1D {
     */
    vector_d integrate(const std::function<double(double)> &kernel, double toll_rel = 1e-10, double toll_abs = 1e-13) const;
 
-   /**
-    * @brief Computes the integral on the grid, subtracted at the lower bound
+/**
+    * @brief Integral weights with subtraction at node k (kernels with simple pole)
     *
-    * @param integrand The integrand function, depends on (y)
-    * @return vector_d The discretized representation of
-    * the integral
-    * \f[
-    *   \int_l^u dy K(y) w_j(y) \equiv V_{j}
-    * \f]
-    * for \f$ j\neq 0 \f$ and
-    * \f[
-    *   \left[\int_l^u dy K(y) (w_0(y)-1)\right] + \int_l^u dy K(y)
-    * \f]
+    * @param kernel The kernel K(y), singular for y -> x_k
+    * @param k Index of the node where K is singular (default 0: lower bound), k must be the index of a subinterval edge!
+    * STRATEGY: put the singularity x_k at the edge of a subinterval a
+    * after subinterval a: k = n_0 + ... + n_a (n_b = grid_sizes[b], polynomial degrees)
+    * k = 0, ..., coord.size() - 1
+    * @param toll_rel relative tolerance for GK<41> on each subinterval
+    * @param toll_abs absolute tolerance for GK<41> on each subinterval
+    * @return vector_d V, of size c_size, with V[c] = int dy K(y) W_c(y)       for c != k
+    *                                          V[k] = int dy K(y) (W_k(y) - 1) for c  = k
+    * 
+    * In the main() add C = int dy K(y), computed analytically to V[k] += C
+    * and int dy K(y) f(y) ~ sum_c V[c] f[x_c]
+    *
+    * see [1] below
     */
-   vector_d integrate_subtr(const std::function<double(double)> &integrand) const;
+   vector_d integrate_subtr(const std::function<double(double)> &kernel, size_t k = 0,
+                            double toll_rel = 1e-10, double toll_abs = 1e-13) const;
 
    /// Discretization infos
    SingleDiscretizationInfo _d_info;
@@ -525,3 +530,23 @@ O Discretize(const Grid1D &grid, const std::function<T(double)> &fnc,
 }
 
 } // namespace Interpolation
+
+   /* [1]
+
+    * PROBLEM: compute I = int dy K(y) f(y) with K singular at y = x_k
+    * STRATEGY:  I = int dy K(y) [f(y) - f(x_k)]  +  f(x_k) * C,     C = int dy K(y)
+    *            so that f(y) - f(x_k) ~ (y - x_k) cancels the pole of K
+    * 
+    *            f(y) - f(x_k) ~ sum_c f_c [W_c(y) - delta_ck]
+    * delta_ck instead of W_c(x_k) in the code as with the half open convention of the weight,
+    * W_c(x_k) = w_left (x_k) + w_right(x_k) but w_left(x_k) = 0 so it doesn't cancel the pole
+    * in the integration on the left subinterval
+    * 
+    *            V[c] = int dy K(y) W_c(y)         for c != k
+    *            V[k] = int dy K(y) (W_k(y) - 1)   for c  = k
+    *
+    * In the main() add C analytically computed
+    *            V[k] += C;
+    *            int dy K(y) f(y) ~ sum_c V[c] f_c
+    * 
+   */

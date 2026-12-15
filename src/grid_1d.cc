@@ -295,18 +295,126 @@ vector_d Grid1D::integrate(const std::function<double(double)> &kernel, double t
 }
 
 
+   vector_d Grid1D::integrate_subtr(const std::function<double(double)> &kernel, size_t k,
+                            double toll_rel, double toll_abs) const
+   {
+   
+   if ( k > c_size - 1){
+      throw std::invalid_argument("integrate_subtr: k = " + std::to_string(k)
+                                 + ", outside the grid nodes range from 0 to " + std::to_string(c_size - 1));
+   }
+
+   // Indexes of the coordinates of the subintervals edges of the grid 
+   // coord of subinterval a = n_0 + ... + n_a, with n_i grid sizes (polynomial degree per subinterval)
+   std::vector<size_t> idx_c(_d_info.grid_sizes.size() + 1, 0);
+
+   for ( size_t i = 0; i < _d_info.grid_sizes.size(); i++ ){
+      
+      idx_c[i + 1] = idx_c[i] + _d_info.grid_sizes[i];
+
+   }
+   // if k is not an element of the vector idx_c throw
+   //std::find(iterator, iterator, element) gives an iterator to that element or the standard iterator .end() if not found
+
+    if ( std::find(idx_c.begin(), idx_c.end(), k) == idx_c.end() ){
+      throw std::invalid_argument("integrate_subtr: k = " + std::to_string(k)
+                                 + ", expected to be exactly one of the subinterval edges";
+   }
+   
+   vector_d V(c_size, 0.);
+
+   for(size_t a = 0; a < _d_info.intervals.size(); a++){
+
+      //edges in u
+      const double first  = _d_info.intervals[a].first;
+      const double second = _d_info.intervals[a].second;
+      const auto&  grid   = _stored_grids.at(_d_info.grid_sizes[a]);
+
+      for (size_t iw = _delim_indexes[a]; iw < _delim_indexes[a+1]; iw++){
+         
+         size_t c = _from_iw_to_ic[iw];
+
+         if ( c != k ){
+
+            auto f = [&](double u){
+               const double y = _d_info.to_phys_space(u);
+               return kernel(y) * _weights[iw](u, grid) * _d_info.to_phys_space_der(u);
+            };
+
+            double integral = GaussKronrod<GK_41>::integrate(f, first, second, toll_rel, toll_abs);
+
+            V[c] += integral;
+
+         }
+
+      }
+
+
+      //weight indexes of first and last weight of the subintervals
+      const size_t iw_first = _delim_indexes[a];
+      const size_t iw_second = _delim_indexes[a+1] - 1;
+      //coordinate indexes of edges of the subinterval a
+      const size_t ic_first = _from_iw_to_ic[iw_first];
+      const size_t ic_second= _from_iw_to_ic[iw_second];
+
+      // _weight_sub[iw] = _weight[iw] - 1 in the support of _weight[iw] and 0 elsewhere
+      // I want it to be = - 1 outside the support of _weight[iw]
+      //
+      // k = ic_first      corresponds to right subinterval  [x_k , x_b]
+      // k = ic_second     corresponds to left subinterval [x_a , x_k]
+      
+      if (k == ic_second){
+         
+         auto f = [&](double u){
+            const double y = _d_info.to_phys_space(u);
+            return kernel(y) * _weights_sub[iw_second](u, grid) * _d_info.to_phys_space_der(u);
+         };
+
+         double integral = GaussKronrod<GK_41>::integrate(f, first, second, toll_rel, toll_abs);
+
+         V[k] += integral;
+
+      }  else if (k == ic_first)  {
+
+         auto f = [&](double u){
+            const double y = _d_info.to_phys_space(u);
+            return kernel(y) * _weights_sub[iw_first](u, grid) * _d_info.to_phys_space_der(u);
+         };
+
+         double integral = GaussKronrod<GK_41>::integrate(f, first, second, toll_rel, toll_abs);
+
+         V[k] += integral;
+
+      }  else  {
+
+         auto f = [&](double u){
+            const double y = _d_info.to_phys_space(u);
+            return kernel(y) * (-1.) * _d_info.to_phys_space_der(u);
+         };
+
+         double integral = GaussKronrod<GK_41>::integrate(f, first, second, toll_rel, toll_abs);
+
+         V[k] += integral;
+      }
+   }
+   return V;
+}
+
 } // namespace Interpolation
 
       // [1]
       // Kernel: g(x) = int dy K(x,y) f(y)  -->  g(x_i) = sum_c M_ic f(x_c),  M_ic = int dy K(x_i,y) W_c(y)
-      // (W_c = at the node c, has 2 terms if ending node of a subinterval = w_n + w_0 
-      // CASE: {with w_n supported in the left half subinterval}.
+      //
       // If K is singular for y -> x_i (typical, Kernels usually have diagonal part singular) one subtracts W_c(x_i):
       // [K with a SIMPLE POLE like 1/(y-x_i), W_i(y) - W_i(x_i) = (y - x_i) * W'_i(x_i) + o(y-x_i)]
+      //
       //   M_ic = int K [W_c(y) - W_c(x_i)] + W_c(x_i) int K, with intK analytically computed
-      // PROBLEM: if x_i is an ending node of an internal subinterval, w_n of the LEFT subinterval
-      // gives 0 in x_i (half open interval [a,x_i)) instead of 1 -> K pole not cancelled.
-      // Solution: use W_c(x_i) = delta_ic (Lagrange polynomials), never W_c(x_i)
+      //
+      // !!!! W_c = at the node c, has 2 terms if ending node of a subinterval = w_n + w_0 
+      // PROBLEM: { w_n supported in the left half subinterval} if x_i is an ending node of an internal subinterval,
+      // w_n of the LEFT subinterval gives 0 in x_i (half open interval [a,x_i)) instead of 1 -> K pole not cancelled.
+      //
+      // SOLUTION: use W_c(x_i) = delta_ic (Lagrange polynomials), never W_c(x_i)
       // Inside the interval everything is fine (GK with gauss points doesn't evaluate at the start and end points).
       //
       // OVERVIEW: K(x_i, y) singular for y -> x_i
