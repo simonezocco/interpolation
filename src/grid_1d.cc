@@ -1,4 +1,5 @@
 #include <Interpolation/grid_1d.hh>
+#include <algorithm> // std::find
 
 namespace Interpolation
 {
