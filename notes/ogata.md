@@ -2,10 +2,10 @@
 
 ## Problem
 
-$$F(y) = \int_0^\infty db\; f(b)\; J_0(by)$$
+$$F(y) = \int_0^\infty db\thickspace  f(b)\thickspace  J_0(by)$$
 
 It is the 2D Fourier transform of a radial function,
-$\int d^2b\; e^{i \vec q \cdot \vec b} f(b) = 2\pi \int_0^\infty db\; b\; J_0(qb)\; f(b)$
+$\int d^2b\thickspace  e^{i \vec q \cdot \vec b} f(b) = 2\pi \int_0^\infty db\thickspace  b\thickspace  J_0(qb)\thickspace  f(b)$
 
 Problems with normal quadratures methods: $J_0(x)$ oscillates and decays only like $1/\sqrt{x}$,
 so the integral converges by cancellations of the oscillations (mapping $[0,\infty)$ to a finite interval $[a,b)$ moves
@@ -13,20 +13,20 @@ infinitely many oscillations to the edge $b$) and Gauss/Chebyshev/GK converge ve
 
 ## Change of variable
 
-With $x = b \; y$:
+With $x = b \thickspace  y$:
 
-$$F(y) = \frac{1}{y}\int_0^\infty dx \; f(x/y) \; J_0(x)$$
+$$F(y) = \frac{1}{y}\int_0^\infty dx \thickspace  f(x/y) \thickspace  J_0(x)$$
 
 $J_0(x)$ no longer depends on $y$ so one can compute nodes and weights once,
 and $y$ only changes the points $b_k = x_k/y$ where $f$ is evaluated.
 
 ## The formula
 
-$$\int_0^\infty dx \; g(x) \, J_0(x) \approx \sum_{n \geq 1} w_n \, g(z_n),
-\qquad z_n = \frac{\pi}{h}\,\psi\!\Big(\frac{h \, \xi_n}{\pi}\Big),
+$$\int_0^\infty dx \thickspace  g(x) \thinspace  J_0(x) \approx \sum_{n \geq 1} w_n \thinspace  g(z_n),
+\qquad z_n = \frac{\pi}{h}\thinspace \psi\negthinspace \Big(\frac{h \thinspace  \xi_n}{\pi}\Big),
 \qquad \psi(t) = t\tanh \Big( \frac{\pi}{2} \sinh t \Big)$$
 
-$$w_n = \pi \, \frac{Y_0(\xi_n)}{J_1(\xi_n)}\, J_0(z_n)\,\psi' \Big( \frac{h \,\xi_n}{\pi} \Big)$$
+$$w_n = \pi \thinspace  \frac{Y_0(\xi_n)}{J_1(\xi_n)}\thinspace  J_0(z_n)\thinspace \psi' \Big( \frac{h \thinspace \xi_n}{\pi} \Big)$$
 
 with $\xi_n$ the zeros of $J_0$.
 
@@ -36,7 +36,7 @@ with $\xi_n$ the zeros of $J_0$.
 
 For the transform, with $g(x) = f(x/q)$:
 
-$$F(q) = \int_0^\infty db\; f(b)\, J_0(bq) \approx \frac{1}{q}\sum_{n \geq 1} w_n \, f \Big( \frac{z_n}{q} \Big)$$
+$$F(q) = \int_0^\infty db\thickspace  f(b)\thinspace  J_0(bq) \approx \frac{1}{q}\sum_{n \geq 1} w_n \thinspace  f \Big( \frac{z_n}{q} \Big)$$
 
 The same nodes and weights are used for every $f$ and $q$: $f$ is evaluated at $b_n = z_n/q$.
 
@@ -76,11 +76,11 @@ The truncation is small only if $hN \gg 1$ (when the nodes reach the zeros of $J
 - **The two limits**: at fixed $h>0$, $N \to \infty$ gives $S_\infty(h)$; then $h \to 0$:
   $$\lim_{h \to 0} \lim_{N \to \infty} S_N(h) = F$$
 - **Order cannot be swapped**: at fixed $N$, $h\to0$ makes all nodes collapse to 0
-  ($z_n \approx h \,\xi_n^2/2 \to 0$, $w_n \propto h$), so $\lim_{h \to 0} S_N(h) = 0$ and
+  ($z_n \approx h \thinspace \xi_n^2/2 \to 0$, $w_n \propto h$), so $\lim_{h \to 0} S_N(h) = 0$ and
   $\lim_{N \to \infty} \lim_{h \to 0} S_N(h) = 0 \neq F$.
 - **No joint limit**: the result depends on how $(h,N)\to(0,\infty)$
 - **Limit along a path** $N=N(h)$: it exists and equals $F$ whenever
-  $$ h \, N(h) \xrightarrow{h \to 0} \infty$$
+  $$ h \thinspace  N(h) \xrightarrow{h \to 0} \infty$$
   e.g. $N = 1/h^2$, while $N = 1/h$ ($hN = 1$) is not enough in general if $f$ doesn't decays fast enough.
 
   So given $N$ or $h$, choose the other accordingly.
