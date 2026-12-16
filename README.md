@@ -30,3 +30,7 @@ Evaluates f only at the grid nodes and computes the weights once, e.g.:
 -   integrate_kernel: g(x_i) ≈ Σ_c M_ic f_c
 
 Best when f is expensive, many integrals share the same kernel, or f is known only on the nodes
+
+## Notes
+
+- [Ogata quadrature for Hankel transforms](notes/ogata.md)
