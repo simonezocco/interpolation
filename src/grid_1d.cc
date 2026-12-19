@@ -319,7 +319,7 @@ vector_d Grid1D::integrate(const std::function<double(double)> &kernel, double t
 
     if ( std::find(idx_c.begin(), idx_c.end(), k) == idx_c.end() ){
       throw std::invalid_argument("integrate_subtr: k = " + std::to_string(k)
-                                 + ", expected to be exactly one of the subinterval edges";
+                                 + ", expected to be exactly one of the subinterval edges");
    }
    
    vector_d V(c_size, 0.);

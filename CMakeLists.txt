@@ -57,8 +57,11 @@ target_compile_options(Interpolation
     $<$<CONFIG:Debug>:-O0 -g -funroll-loops>
 )
 
+# turns on ctest for this project
 enable_testing()
+# runs tests/CMakeLists.txt
 add_subdirectory(tests)
+# runs run/CMakeLists.txt
 add_subdirectory(run)
 
 # ============================

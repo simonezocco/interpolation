@@ -11,6 +11,8 @@ set(TEST_SOURCES
    test_generic.cc
    test_grid_1d.cc
    test_quadrature.cc
+   test_bessel_zeros.cc
+   test_ogata.cc
 )
 
 foreach(TEST_SOURCE ${TEST_SOURCES})

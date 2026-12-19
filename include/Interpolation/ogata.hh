@@ -1,6 +1,158 @@
 #pragma once
 #include <vector>
 
+#include "Interpolation/default.hh"
+
+
+namespace Ogata
+{
+
+
+/**
+ * Initial guess for the m-th positive zero of J_nu (m = 1, 2, ...):
+ * McMahon expansion for the m-th positive zero of J_nu ( m= 1, 2, 3, ...)
+ * Reference DLMF eq. 10.21.19 (https://dlmf.nist.gov/10.21#vi).
+ * Asymptotic expansion in m: accurate for m >> nu
+ * Worst case error tested is \sim 1.e-3 for nu = 0, m = 1
+ */
+double mcmahon_zero(double nu, size_t m);
+
+
+/**
+ * McMahon zero refined with Newton method
+ * for the m-th positive zero of J_nu (m = 1, 2, ...):
+ * Newton's method (https://dlmf.nist.gov/3.8#ii)
+ * Absolute error converges quadratically for simple zeros (multiplicity = 1)
+ * Worst case nu = 0, m = 1, so 1.e-3 -> 1.e-6 -> 1.e-12
+ * so max iteration = 5 should be enough befor reaching the double precision and noise (newton wouldn't converge)
+ * 
+ */
+double bessel_j_zero(double nu, size_t m);
+
+
+
+/**
+ * First n positive zeros of J_nu
+ * McMahon guess refined with Newton method
+ * xi+1 = xi - J_nu(xi) / J_nu'(xi)
+ * J_nu' = (nu/xi) J_nu - J_{nu+1}.
+ */
+std::vector<double> bessel_j_zeros(double nu, size_t n);
+
+/// @brief where the zeros are taken from. Below Integrator struct add the tabulated ones
+enum class Source { tabulated, computed };
+
+/**
+ * Ogata quadrature for Hankel transforms
+ * g(y) = int_0^inf f(x/y) J_nu(x) dx / y
+ */
+struct Integrator {
+
+
+    // h: step size parameter (resolution), n_zeros: number of nodes (coverage)
+    Integrator(double h = 1.e-3, size_t n_zeros = 1000, double nu = 0., Source s = Source::computed ): _h(h), _nu(nu)
+    {
+        if (nu < 0.)    throw std::invalid_argument("[Ogata::Integrator] nu must be >= 0");
+
+        if (h <= 0.)   throw std::invalid_argument("[Ogata::Integrator] h must be > 0");
+
+        if (n_zeros < 1)    throw std::invalid_argument("[Ogata::Integrator] n_zeros must be at least 1, or at least 2 to use err_trunc which compares N and N/2 rules");
+
+        tabulate(n_zeros, s);
+    }
+
+/**
+ * g(y) = int_0^inf f(x/y) J_nu(x) dx / y as in notes/ogata.md
+ * @param fnc  the function f
+ * @param y    where to evaluate the transform g(y)
+ * @param eps  the sum stops when the last term is below eps, relative to
+ *             the partial sum (10 terms guaranteed)
+ * @return     the approximated value of the transform at y
+ *             g(y) ~ 1/y * sum_n w_n f(z_n / y)
+ */
+    double integrate(const std::function<double(double)>& fnc, double y = 1., double eps = 1.e-5) const;
+
+/**
+ * Same as integrate but sum over N zeros < _zeros.size()
+ * @param fnc       the function f
+ * @param n_zeros   the number of zeros n where the sum ends
+ * @param y         where to evaluate the transform g(y)
+ * @return          the approximated value of the transform at y
+ *                  g(y) ~ 1/y * sum_n w_n f(z_n / y)
+ */
+    double partial_sum(const std::function<double(double)>& fnc, size_t n_zeros, double y = 1.) const;
+
+/**
+ * Truncation error E_trunc = |S_N - S_N/2|
+ * @param fnc   the function f
+ * @param y     where to evaluate the transform g(y)
+ * @return      the estimate of the truncation error for S_N/2 or an overestimation for S_N
+ */
+    double err_trunc(const std::function<double(double)>& fnc, double y = 1.) const;
+
+/**
+ * Discretization error E_disc = |S_N(h) - S_N(h/2)|
+ * Meaningful only if BOTH sums have converged in N (E_trunc under control).
+ * @param fnc       the function f
+ * @param y         where to evaluate the transform g(y)
+ * @param toll_rel  relative precision for the convergence of S_N(h/2) E_trunc(h/2) < toll_rel * S_N (h/2). Default as in the solutions' code
+ * @param toll_abs  absolute precision for when S_N is near zero. 3 orders less than relative precision
+ *                  
+ * @return          the estimate of the discretization error for S_N(h) or an overestimation for S_N(h/2)
+ */
+    double err_disc(const std::function<double(double)>& fnc, double y = 1., double toll_rel = 1.e-10, double toll_abs = 1.e-13) const;
+
+
+
+    double get_h() const { return _h; }
+    double get_nu() const { return _nu; }
+    const std::vector<double>& get_nodes() const { return _nodes; }
+    const std::vector<double>& get_weights() const { return _weights; }
+
+
+private:
+
+    double psi(double t) const;
+    double psi_prime(double t) const;
+    // fill _zeros, _nodes and _weights
+    void tabulate(size_t n_zeros, Source s);
+    
+    // h controls spacing of interpolation nodes
+    const double _h;
+    // order of the Bessel function J_nu
+    const double _nu;
+    // xi_n, positive zeros of J_nu
+    std::vector<double> _zeros;
+    // z_n = (pi/h) psi(h xi_n / pi)
+    std::vector<double> _nodes;
+    // w_n
+    std::vector<double> _weights;
+};
+
+
+struct AdaptiveIntegrator {
+
+
+    struct Result {
+    double value;
+    double err_trunc;   // |S_2N - S_N|
+    double err_disc;    // |S(h) - S(h/2)|
+    };
+
+    //toll_rel as in the solutions code, toll_abs few order less, to control when S(N,h) \sim   0
+    AdaptiveIntegrator(double nu = 0., double toll_rel = 1.e-10, double toll_abs = 1.e-13,
+                       double h0 = 1.e-2, size_t N0 = 1000, size_t max_nodes = 64000);
+
+    Result integrate(const std::function<double(double)>& fnc, double y = 1.) const;
+
+private:
+    // _h0 and _N0 starting values for the integration
+    const double _nu, _toll_rel, _toll_abs, _h0;
+    const size_t _N0, _max_nodes;
+};
+
+} // namespace Ogata
+
 //"array" of type double[1000] know at compiling time
 static constexpr double J0_zero[1000]
     = {2.404825557695773,  5.5200781102863115, 8.653727912911013,  11.791534439014281,
