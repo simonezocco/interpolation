@@ -106,3 +106,33 @@ Report $R(h/2)$ and use $|R(h)-R(h/2)|$ as a conservative error estimate, it's a
 At larger $h$: the nodes reach the zeros of $J_0$ faster, so the truncation error decreases.
 While the discretization error $\sim e^{-c/h}$ increases.
 In general the total error has a minimum in $h$.
+
+## Arbitrary order $\nu$
+
+Same formulas for $J_\nu$, $\nu \ge 0$
+
+$$w_n = \pi  \frac{Y_\nu (\xi_n)}{J_{\nu+1 }(\xi_n)}  J_\nu(z_n) \psi' \Big( \frac{h  \xi_n}{\pi} \Big)$$
+
+## Zeros of $J_\nu$
+
+Tabulated only for $\nu = 0, 1$
+Computed with the following procedure:
+- starting from the McMahon expansion (as in DLMF 10.21.19), taking the first 4 terms, with $\mu = 4\nu^2$ and $a = (m + \frac{\nu}{2} - \frac{1}{4} ) \pi$ (relative error $\approx \cdot10^{-3}$ for the first zero of $\nu=0$, worst case)
+- refined with Newton's method $x_{k+1} = x_k - J_\nu(x_k)/J_\nu'(x_k)$, with $J_\nu'(x) = \frac{\nu}{x}J_\nu - J_{\nu+1}$ (as in DLMF 10.6.2), stopping when step is $< 10^{-12} x$ ($10^{-3}$ worst zero to $10^{-12}$)
+
+
+## Overflow of $\psi'$
+
+For $t > 6$, $\psi'$ becomes NaN. Since $\psi'(t) = 1$ at double precision already at $t = 6$,I put $\psi' = 1$ for $t \ge 6$
+
+## Error estimates and adaptive integrator
+
+- truncation: $E_{trunc} = |S_N(h) - S_{N/2}(h)|$
+- discretization: $E_{disc} = |S_N(h) - S_N(h/2)|$, has only discretization component only if $S_N(h/2)$ has converged in $N$
+
+Adaptive integrator starts from $h = 10^{-2}$, $N = 1000$, then if a sum is not converged in $N$ it doubles $N$, otherwise if $E_{disc}$ is too large it halves $h$, otherwise it returns $S_N(h/2)$.
+Tolerance set as in the course tests for relative one $toll_{rel} = 10^{-10}$  and $toll_{abs} = 10^{-13}$, few order less for when the integral $I \approx 0$
+
+## References
+
+- NIST DLMF, https://dlmf.nist.gov, §10.21 and §10.6
